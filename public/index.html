@@ -83,6 +83,127 @@
         }
       }, true);
     </script>
+
+    <!-- Config patch: replace every hardcoded default with live values from /api/admin/config -->
+    <script>
+    (function () {
+      // Hardcoded defaults baked into the React bundle that we need to replace
+      var HARDCODED = {
+        name:      'Tiffin House',
+        phone:     '+91 98765 43210',
+        addr1:     '42 Gandhi Nagar,',
+        addr2:     'Coimbatore 641001',
+        hours:     'Mon\u2013Sun: 7:00 AM \u2013 11:00 AM',
+        waNum:     '919876543210',
+        upi:       'nakkaomshankar@axl',
+        igUrl:     'https://instagram.com/tiffinhouse'
+      };
+
+      var cfg = {};
+
+      /* ── text-node replacer ─────────────────────────────────────────── */
+      function patchText(node) {
+        var v = node.nodeValue;
+        if (!v || !v.trim()) return;
+
+        var out = v;
+
+        if (cfg.restaurant_name)
+          out = out.split(HARDCODED.name).join(cfg.restaurant_name);
+
+        if (cfg.restaurant_phone)
+          out = out.split(HARDCODED.phone).join(cfg.restaurant_phone);
+
+        if (cfg.restaurant_hours)
+          out = out.split(HARDCODED.hours).join(cfg.restaurant_hours);
+
+        if (cfg.upi_id)
+          out = out.split(HARDCODED.upi).join(cfg.upi_id);
+
+        // Address is split across two sibling text nodes — replace each half
+        if (cfg.restaurant_address) {
+          if (out.indexOf('Gandhi Nagar') !== -1) {
+            out = cfg.restaurant_address;
+          } else if (out.trim() === 'Coimbatore 641001') {
+            out = '';
+          }
+        }
+
+        if (out !== v) node.nodeValue = out;
+      }
+
+      /* ── walk all text nodes inside a root element ──────────────────── */
+      function walkText(root) {
+        var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null, false);
+        var n;
+        while ((n = walker.nextNode())) patchText(n);
+      }
+
+      /* ── patch <a href> attributes ──────────────────────────────────── */
+      function patchLinks(root) {
+        var links = root.querySelectorAll ? root.querySelectorAll('a[href]') : [];
+        for (var i = 0; i < links.length; i++) {
+          var h = links[i].getAttribute('href') || '';
+          if (cfg.whatsapp_number && h.indexOf(HARDCODED.waNum) !== -1) {
+            links[i].setAttribute('href', 'https://wa.me/' + cfg.whatsapp_number);
+          }
+          if (cfg.instagram_url && h.indexOf('instagram.com/tiffinhouse') !== -1) {
+            links[i].setAttribute('href', cfg.instagram_url);
+          }
+        }
+      }
+
+      /* ── update <title> and key meta tags ───────────────────────────── */
+      function patchMeta() {
+        var rn = cfg.restaurant_name || HARDCODED.name;
+        document.title = document.title.split(HARDCODED.name).join(rn);
+        ['og:title','og:site_name','twitter:title'].forEach(function(p) {
+          var m = document.querySelector('meta[property="' + p + '"]') ||
+                  document.querySelector('meta[name="' + p + '"]');
+          if (m) m.setAttribute('content', m.getAttribute('content').split(HARDCODED.name).join(rn));
+        });
+      }
+
+      /* ── full patch pass on a subtree ───────────────────────────────── */
+      function patchAll(root) {
+        walkText(root);
+        patchLinks(root);
+      }
+
+      /* ── fetch config then start patching ───────────────────────────── */
+      function init() {
+        fetch('/api/admin/config')
+          .then(function (r) { return r.json(); })
+          .then(function (data) {
+            cfg = data;
+            patchMeta();
+            patchAll(document.body);
+
+            // MutationObserver catches every React re-render / modal open
+            var obs = new MutationObserver(function (mutations) {
+              mutations.forEach(function (m) {
+                m.addedNodes.forEach(function (n) {
+                  if (n.nodeType === 1) { patchAll(n); }
+                  else if (n.nodeType === 3) { patchText(n); }
+                });
+                // Also re-check changed character data
+                if (m.type === 'characterData') patchText(m.target);
+              });
+              // Sweep links on every mutation batch (React replaces href attrs)
+              patchLinks(document.body);
+            });
+            obs.observe(document.body, { subtree: true, childList: true, characterData: true });
+          })
+          .catch(function () { /* silently ignore — server offline or cold-start */ });
+      }
+
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
+      } else {
+        init();
+      }
+    })();
+    </script>
     <script type="module" crossorigin src="/assets/index-BAlfT8Lg.js"></script>
     <link rel="stylesheet" crossorigin href="/assets/index-D_5d7lOw.css">
   </head>
